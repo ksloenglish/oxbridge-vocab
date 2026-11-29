@@ -1,5 +1,5 @@
 /** Oxbridge Ledger deck overview: progress, what the next round holds, and study options. */
-import type { RefObject } from "react";
+import { useSyncExternalStore, type RefObject } from "react";
 import { ArrowRight, CalendarCheck, Play, Trash2 } from "lucide-react";
 import type { DeckSummary, RoundMix } from "@/lib/flashcardSchedule";
 import { ROUND_SIZES } from "@/lib/flashcardStorage";
@@ -67,6 +67,27 @@ function ChoiceGroup<T extends string | number>({
   );
 }
 
+/** Matches the CSS breakpoint at which the overview collapses to one column. */
+const STACKED_QUERY = "(max-width: 820px)";
+
+function subscribeStacked(onChange: () => void) {
+  if (typeof window === "undefined" || !window.matchMedia) return () => {};
+  const query = window.matchMedia(STACKED_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+function readStacked() {
+  return typeof window !== "undefined" && !!window.matchMedia
+    ? window.matchMedia(STACKED_QUERY).matches
+    : false;
+}
+
+/** True when the overview is a single column (phones and portrait tablets). */
+function useStackedOverview() {
+  return useSyncExternalStore(subscribeStacked, readStacked, () => false);
+}
+
 interface DeckOverviewProps {
   summary: DeckSummary;
   mix: RoundMix;
@@ -97,6 +118,45 @@ export function DeckOverview({
   const total = mixTotal(mix);
   const studied = summary.total - summary.new;
   const started = studied > 0;
+  // In the one-column layout the settings would otherwise fall below the
+  // round card, so render them before it (DOM order, not just visual order).
+  const stacked = useStackedOverview();
+
+  const settingsPanel = (
+    <div
+      className={`deck-overview__settings${stacked ? " deck-overview__settings--first" : ""}`}
+      role="group"
+      aria-label="Card settings"
+    >
+      <ChoiceGroup<RoundSize>
+        legend="Cards per round"
+        name="flashcard-round-size"
+        value={settings.roundSize}
+        options={ROUND_SIZES.map(size => ({ value: size, label: String(size) }))}
+        onChange={roundSize => onSettings({ roundSize })}
+      />
+      <ChoiceGroup<CardFront>
+        legend="Show first"
+        name="flashcard-front"
+        value={settings.front}
+        options={[
+          { value: "word", label: "Word" },
+          { value: "meaning", label: "Meaning" },
+        ]}
+        onChange={front => onSettings({ front })}
+      />
+      <ChoiceGroup<CardOrder>
+        legend="Order"
+        name="flashcard-order"
+        value={settings.order}
+        options={[
+          { value: "list", label: "List order" },
+          { value: "shuffle", label: "Shuffle" },
+        ]}
+        onChange={order => onSettings({ order })}
+      />
+    </div>
+  );
 
   return (
     <section className="deck-overview" aria-labelledby="deck-title">
@@ -111,6 +171,7 @@ export function DeckOverview({
           </p>
         </div>
         <DeckProgress summary={summary} />
+        {stacked && settingsPanel}
 
         <div className={`deck-next${total === 0 ? " is-caught-up" : ""}`}>
           {total > 0 ? (
@@ -174,34 +235,10 @@ export function DeckOverview({
         </div>
       </div>
 
-      <div className="deck-overview__side">
-        <ChoiceGroup<RoundSize>
-          legend="Cards per round"
-          name="flashcard-round-size"
-          value={settings.roundSize}
-          options={ROUND_SIZES.map(size => ({ value: size, label: String(size) }))}
-          onChange={roundSize => onSettings({ roundSize })}
-        />
-        <ChoiceGroup<CardFront>
-          legend="Show first"
-          name="flashcard-front"
-          value={settings.front}
-          options={[
-            { value: "word", label: "Word" },
-            { value: "meaning", label: "Meaning" },
-          ]}
-          onChange={front => onSettings({ front })}
-        />
-        <ChoiceGroup<CardOrder>
-          legend="Order"
-          name="flashcard-order"
-          value={settings.order}
-          options={[
-            { value: "list", label: "List order" },
-            { value: "shuffle", label: "Shuffle" },
-          ]}
-          onChange={order => onSettings({ order })}
-        />
+      <div
+        className={`deck-overview__side${stacked ? " deck-overview__side--links" : ""}`}
+      >
+        {!stacked && settingsPanel}
         <div className="deck-overview__links">
           <button
             className="flashcards-exercise-link"
