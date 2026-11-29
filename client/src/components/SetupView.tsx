@@ -193,20 +193,6 @@ export function SetupView({
             </div>
           )}
 
-          <a
-            href="#high-scores"
-            className="home-high-scores-link"
-            onClick={event => {
-              event.preventDefault();
-              onHighScores();
-            }}
-          >
-            <Trophy size={18} aria-hidden="true" />
-            <span>
-              High scores <small>Your local top 10</small>
-            </span>
-            <ArrowRight size={18} aria-hidden="true" />
-          </a>
 
           {trickyWordsCount > 0 && (
             <section
@@ -221,9 +207,6 @@ export function SetupView({
                     {trickyWordsCount === 1 ? "question" : "questions"}
                   </span>
                 </div>
-                <p id="tricky-words-description">
-                  Questions you missed on the first attempt, oldest first.
-                </p>
                 <small id="tricky-words-storage">
                   Saved in this browser · up to 500 questions
                 </small>
@@ -233,7 +216,7 @@ export function SetupView({
                 type="button"
                 disabled={busy}
                 onClick={onPractiseTrickyWords}
-                aria-describedby="tricky-words-description tricky-words-storage"
+                aria-describedby="tricky-words-storage"
               >
                 Retry {trickyWordsCount}{" "}
                 {trickyWordsCount === 1 ? "question" : "questions"}
@@ -448,6 +431,20 @@ export function SetupView({
         </section>
       </section>
 
+      <a
+        href="#high-scores"
+        className="home-high-scores-link"
+        onClick={event => {
+          event.preventDefault();
+          onHighScores();
+        }}
+      >
+        <Trophy size={18} aria-hidden="true" />
+        <span>
+          High scores <small>Your local top 10</small>
+        </span>
+        <ArrowRight size={18} aria-hidden="true" />
+      </a>
       <footer className="site-footer">
         <span>Version {APP_VERSION}</span>
         <span>
