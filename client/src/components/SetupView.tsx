@@ -20,6 +20,7 @@ import {
   writeSetupPreference,
 } from "@/lib/setupPreference";
 import type { SetupActivity } from "@/lib/setupPreference";
+import type { SetupPreference } from "@/lib/setupPreference";
 import type { ReleaseCatalogue, SegmentMode } from "@/types";
 
 const desktopHeroArt = "/oxbridge-vocab/assets/oxbridge-scholarship-hero.webp";
@@ -38,7 +39,8 @@ interface SetupViewProps {
   onResume: () => void;
   onDiscardSavedExercise: () => void;
   onStart: (collectionId: string, mode: SegmentMode, count: number) => void;
-  onRevise: (collectionId: string, mode: SegmentMode) => void;
+  onRevise: (collectionId: string, mode: SegmentMode, count: number) => void;
+  initialPreference?: SetupPreference | null;
 }
 
 export function SetupView({
@@ -55,11 +57,12 @@ export function SetupView({
   onDiscardSavedExercise,
   onStart,
   onRevise,
+  initialPreference,
 }: SetupViewProps) {
   // The remembered folio is restored once on mount, then every change is stored so it
   // survives finishing an exercise, Play again, or a later visit.
   const [initial] = useState(() =>
-    resolveSetupPreference(catalogue, readSetupPreference())
+    initialPreference ?? resolveSetupPreference(catalogue, readSetupPreference())
   );
   const [collectionId, setCollectionId] = useState(initial.collectionId);
   const collection =
@@ -341,7 +344,7 @@ export function SetupView({
                 />
                 <BookOpen size={22} aria-hidden="true" />
                 <strong>Revision</strong>
-                <span>Flash cards with meanings and examples</span>
+                <span>Flip, recall and track your words</span>
               </label>
               <label
                 className={`activity-card${!isRevision ? " is-selected" : ""}`}
@@ -420,7 +423,7 @@ export function SetupView({
               className="button button--primary button--start button--revise"
               type="button"
               disabled={busy || cardCount === 0}
-              onClick={() => onRevise(collection.id, effectiveMode)}
+              onClick={() => onRevise(collection.id, effectiveMode, count)}
             >
               <span>
                 <BookOpen size={19} aria-hidden="true" />

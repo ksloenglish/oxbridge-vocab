@@ -10,6 +10,7 @@ import { FlashcardsView } from "@/components/FlashcardsView";
 import { useActiveTimer } from "@/hooks/useActiveTimer";
 import { useTrickyWords } from "@/hooks/useTrickyWords";
 import { useHighScores } from "@/hooks/useHighScores";
+import { useFlashcardProgress } from "@/hooks/useFlashcardProgress";
 import type { HighScoreOutcome } from "@/hooks/useHighScores";
 import { loadCatalogue, loadSegment } from "@/lib/data";
 import {
@@ -23,6 +24,7 @@ import {
   resolveSetupPreference,
   writeSetupPreference,
 } from "@/lib/setupPreference";
+import type { SetupPreference } from "@/lib/setupPreference";
 import { buildTrickyWordsExercise } from "@/lib/trickyWords";
 import { browserStorage } from "@/lib/trickyWordsStorage";
 import type { ExerciseSnapshot, ReleaseCatalogue, SegmentMode } from "@/types";
@@ -30,7 +32,7 @@ import type { ExerciseSnapshot, ReleaseCatalogue, SegmentMode } from "@/types";
 const STORAGE_KEY = "kslo.oxbridge.savedExercise.v1";
 
 type Screen = "home" | "exercise" | "results" | "high-scores" | "revision";
-type RevisionSelection = { collectionId: string; mode: SegmentMode };
+type RevisionSelection = { collectionId: string; mode: SegmentMode; count?: number };
 
 /** Each #revision history entry carries its own selection, so Back/Forward/refresh reopen it. */
 function revisionSelectionFromHistory(): RevisionSelection | null {
@@ -38,7 +40,11 @@ function revisionSelectionFromHistory(): RevisionSelection | null {
   const revision = state?.revision as Partial<RevisionSelection> | undefined;
   return typeof revision?.collectionId === "string" &&
     typeof revision?.mode === "string"
-    ? { collectionId: revision.collectionId, mode: revision.mode }
+    ? {
+        collectionId: revision.collectionId,
+        mode: revision.mode,
+        ...(typeof revision.count === "number" ? { count: revision.count } : {}),
+      }
     : null;
 }
 
@@ -114,6 +120,15 @@ export default function App() {
   // Null means "use the remembered Home selection", which also serves a refreshed #revision.
   const [revisionSelection, setRevisionSelection] =
     useState<RevisionSelection | null>(revisionSelectionFromHistory);
+  const [homePreferenceOverride, setHomePreferenceOverride] =
+    useState<SetupPreference | null>(null);
+  // Setup reads the override only on mount. Consume it after that mount so returning
+  // Home later uses the student's latest selection rather than this older handoff.
+  useEffect(() => {
+    if (screen === "home" && homePreferenceOverride) {
+      setHomePreferenceOverride(null);
+    }
+  }, [screen, homePreferenceOverride]);
   const screenRef = useRef<Screen>(screen);
   screenRef.current = screen;
   const highScoresReturnScreen = useRef<"home" | "results">("home");
@@ -125,6 +140,7 @@ export default function App() {
   exerciseRef.current = exercise;
   const trickyWords = useTrickyWords();
   const highScores = useHighScores();
+  const flashcardProgress = useFlashcardProgress();
   const [newHighScore, setNewHighScore] = useState<HighScoreOutcome | null>(
     null
   );
@@ -285,6 +301,7 @@ export default function App() {
             screenRef.current === "results" ? "results" : "home";
         }
         pauseForPageChange();
+        flashcardProgress.refresh();
         setRevisionSelection(revisionSelectionFromHistory());
         setScreen("revision");
       } else {
@@ -307,7 +324,7 @@ export default function App() {
       window.removeEventListener("hashchange", onPageNavigation);
       window.removeEventListener("popstate", onPageNavigation);
     };
-  }, [timer.commit, highScores.refresh, saveSnapshot, previewMode]);
+  }, [timer.commit, highScores.refresh, saveSnapshot, previewMode, flashcardProgress.refresh]);
 
   const openHighScores = () => {
     highScoresReturnScreen.current =
@@ -335,15 +352,16 @@ export default function App() {
     window.scrollTo({ top: 0 });
   };
 
-  const openRevision = (collectionId: string, mode: SegmentMode) => {
+  const openRevision = (collectionId: string, mode: SegmentMode, count: number) => {
     highScoresReturnScreen.current = "home";
     startRequest.current += 1;
     setBusy(false);
     setConfirmMode(null);
     setPendingStart(null);
-    setRevisionSelection({ collectionId, mode });
+    flashcardProgress.refresh();
+    setRevisionSelection({ collectionId, mode, count });
     window.history.pushState(
-      { revision: { collectionId, mode } },
+      { revision: { collectionId, mode, count } },
       "",
       `${window.location.pathname}${window.location.search}#revision`
     );
@@ -640,12 +658,22 @@ export default function App() {
     return {
       collection,
       mode: normaliseSegmentMode(collection, selection.mode),
-      count: remembered.count,
+      count: resolveSetupPreference(catalogue, {
+        collectionId: collection.id,
+        mode: normaliseSegmentMode(collection, selection.mode),
+        count: selection.count ?? remembered.count,
+      }).count,
     };
   })();
 
   const switchRevisionToExercise = () => {
     if (revisionTarget) {
+      setHomePreferenceOverride({
+        collectionId: revisionTarget.collection.id,
+        mode: revisionTarget.mode,
+        count: revisionTarget.count,
+        activity: "exercise",
+      });
       writeSetupPreference({
         collectionId: revisionTarget.collection.id,
         mode: revisionTarget.mode,
@@ -684,6 +712,7 @@ export default function App() {
       {screen === "home" && (
         <SetupView
           catalogue={catalogue}
+          initialPreference={homePreferenceOverride}
           hasSavedExercise={Boolean(savedExercise)}
           savedSummary={savedSummary}
           busy={busy}
@@ -709,6 +738,7 @@ export default function App() {
           mode={revisionTarget.mode}
           onBack={closeRevision}
           onExercise={switchRevisionToExercise}
+          progress={flashcardProgress}
         />
       )}
       {screen === "exercise" && exercise && (

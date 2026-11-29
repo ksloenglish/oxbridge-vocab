@@ -2,15 +2,15 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  MAX_REMEMBERED_POSITIONS,
-  REVISION_POSITION_STORAGE_KEY,
+  SENTENCE_BLANK,
+  buildBlankedSentence,
   buildExampleSentence,
+  formatDueDay,
+  getCardChip,
   getCardSourceLabel,
   getRevisionSegments,
-  readRevisionPosition,
-  revisionPositionKey,
-  writeRevisionPosition,
 } from "./flashcards";
+import { dayNumber } from "./flashcardSchedule";
 import {
   readSetupPreference,
   resolveSetupPreference,
@@ -135,41 +135,59 @@ describe("flash-card source labels and ranges", () => {
   });
 });
 
-describe("remembered revision position", () => {
-  it("restores only a valid index for the same selection", () => {
-    const storage = memoryStorage();
-    const key = revisionPositionKey("r1", "ox3000-a1", "full");
-    expect(readRevisionPosition(key, 10, storage)).toBe(0);
-    writeRevisionPosition(key, 7, storage);
-    expect(readRevisionPosition(key, 10, storage)).toBe(7);
-    expect(readRevisionPosition(key, 7, storage)).toBe(0);
-    expect(
-      readRevisionPosition(revisionPositionKey("r1", "ox3000-a1", "x"), 10, storage),
-    ).toBe(0);
-    const other = revisionPositionKey("r1", "ox3000-a2", "ox3000-a2-p1");
-    writeRevisionPosition(other, 3, storage);
-    expect(readRevisionPosition(key, 10, storage)).toBe(7);
-    expect(readRevisionPosition(other, 10, storage)).toBe(3);
-    for (let i = 0; i < MAX_REMEMBERED_POSITIONS; i += 1) {
-      writeRevisionPosition(`k${i}`, 1, storage);
+describe("meaning-first blanked sentences", () => {
+  it("blanks exactly the highlighted word in every released sentence", () => {
+    for (const question of allQuestions) {
+      const shown = buildExampleSentence(question);
+      const blanked = buildBlankedSentence(question);
+      expect(blanked).toHaveLength(shown.length);
+      const blanks = blanked.filter(part => part.highlight);
+      expect(blanks).toEqual([{ text: SENTENCE_BLANK, highlight: true }]);
+      blanked.forEach((part, index) => {
+        if (!part.highlight) expect(part).toEqual(shown[index]);
+      });
+      const [before, after] = question.question.split("{BLANK}");
+      const text = blanked.map(part => part.text).join("");
+      expect(text.startsWith(before)).toBe(true);
+      expect(text.endsWith(after)).toBe(true);
     }
-    expect(readRevisionPosition(key, 10, storage)).toBe(0);
-    expect(readRevisionPosition(`k${MAX_REMEMBERED_POSITIONS - 1}`, 10, storage)).toBe(1);
-    storage.values.set(REVISION_POSITION_STORAGE_KEY, "{broken");
-    expect(readRevisionPosition(key, 10, storage)).toBe(0);
   });
 
-  it("survives blocked storage", () => {
-    const blocked = {
-      getItem: () => {
-        throw new Error("blocked");
-      },
-      setItem: () => {
-        throw new Error("blocked");
-      },
-    };
-    expect(() => writeRevisionPosition("k", 1, blocked)).not.toThrow();
-    expect(readRevisionPosition("k", 5, blocked)).toBe(0);
+  it("keeps a grammatical article visible before the gap", () => {
+    const parts = buildBlankedSentence(find("cambridge-c2-0001"));
+    const index = parts.findIndex(part => part.highlight);
+    expect(parts[index - 1].text.endsWith("an ")).toBe(true);
+    expect(parts.map(part => part.text).join("")).not.toContain("abrupt");
+  });
+});
+
+describe("study-card chips and review dates", () => {
+  const today = dayNumber(new Date(2026, 10, 28));
+
+  it("labels new, still-learning, due and early cards", () => {
+    expect(getCardChip(undefined, today)).toEqual({ label: "New", tone: "new" });
+    expect(getCardChip({ box: 0, due: today, last: today }, today).tone).toBe(
+      "learning"
+    );
+    expect(getCardChip({ box: 3, due: today, last: today - 7 }, today)).toEqual({
+      label: "Review",
+      tone: "review",
+    });
+    expect(getCardChip({ box: 5, due: today - 4, last: today - 34 }, today).tone).toBe(
+      "review"
+    );
+    expect(getCardChip({ box: 2, due: today + 2, last: today - 1 }, today)).toEqual({
+      label: "Practice",
+      tone: "ahead",
+    });
+  });
+
+  it("describes the next review in British English", () => {
+    expect(formatDueDay(today, today)).toBe("today");
+    expect(formatDueDay(today - 3, today)).toBe("today");
+    expect(formatDueDay(today + 1, today)).toBe("tomorrow");
+    expect(formatDueDay(today + 4, today)).toBe("Wed 2 Dec");
+    expect(formatDueDay(today + 34, today)).toBe("Fri 1 Jan");
   });
 });
 

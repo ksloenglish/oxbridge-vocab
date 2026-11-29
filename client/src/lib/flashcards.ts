@@ -4,8 +4,8 @@ import type {
   ReleaseQuestion,
   SegmentMode,
 } from "@/types";
+import type { CardRecord } from "./flashcardSchedule";
 
-export const REVISION_POSITION_STORAGE_KEY = "kslo.oxbridge.revisionPosition.v1";
 
 export interface SentencePart {
   text: string;
@@ -65,84 +65,51 @@ export function getRevisionSegments(
     : collection.segments.filter(segment => segment.id === mode);
 }
 
-type StorageLike = Pick<Storage, "getItem" | "setItem">;
+/** What the meaning-first front shows in place of the word: a fixed-width gap. */
+export const SENTENCE_BLANK = "_____";
 
-/** Positions per release/selection; the oldest entries are dropped beyond this bound. */
-export const MAX_REMEMBERED_POSITIONS = 50;
-
-interface StoredPositions {
-  positions: Record<string, number>;
+/**
+ * The example sentence for the meaning-first front: the highlighted word becomes a blank
+ * so the card asks for the word without giving it away. A grammatical leading article
+ * stays visible ("an _____ answer").
+ */
+export function buildBlankedSentence(
+  question: Pick<ReleaseQuestion, "question" | "answer" | "headword">
+): SentencePart[] {
+  return buildExampleSentence(question).map(part =>
+    part.highlight ? { text: SENTENCE_BLANK, highlight: true } : part
+  );
 }
 
-function readPositions(target: StorageLike): Record<string, number> {
-  try {
-    const raw = target.getItem(REVISION_POSITION_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Partial<StoredPositions>;
-    const positions = parsed?.positions;
-    if (!positions || typeof positions !== "object" || Array.isArray(positions)) {
-      return {};
-    }
-    return Object.fromEntries(
-      Object.entries(positions).filter(
-        ([, value]) => Number.isInteger(value) && (value as number) >= 0
-      )
-    ) as Record<string, number>;
-  } catch {
-    return {};
-  }
+export type CardChipTone = "new" | "learning" | "review" | "ahead";
+
+/** The small status chip on a study card, from the word's record before this rating. */
+export function getCardChip(
+  record: CardRecord | undefined,
+  today: number
+): { label: string; tone: CardChipTone } {
+  if (!record) return { label: "New", tone: "new" };
+  if (record.box === 0) return { label: "Still learning", tone: "learning" };
+  if (record.due <= today) return { label: "Review", tone: "review" };
+  return { label: "Practice", tone: "ahead" };
 }
 
-export function revisionPositionKey(
-  releaseVersion: string,
-  collectionId: string,
-  mode: SegmentMode
-): string {
-  return `${releaseVersion}|${collectionId}|${mode}`;
-}
+const DUE_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
 
-function safeStorage(storage?: StorageLike): StorageLike | null {
-  if (storage) return storage;
-  try {
-    return typeof window === "undefined" ? null : window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
-/** Returns a valid card index for this exact selection, or 0. */
-export function readRevisionPosition(
-  key: string,
-  total: number,
-  storage?: StorageLike
-): number {
-  const target = safeStorage(storage);
-  if (!target || total <= 0) return 0;
-  const index = readPositions(target)[key];
-  return index !== undefined && index < total ? index : 0;
-}
-
-export function writeRevisionPosition(
-  key: string,
-  index: number,
-  storage?: StorageLike
-): void {
-  const target = safeStorage(storage);
-  if (!target) return;
-  try {
-    const positions = readPositions(target);
-    // Re-inserting moves this selection to the newest end of the insertion order.
-    delete positions[key];
-    positions[key] = index;
-    const keys = Object.keys(positions);
-    for (const stale of keys.slice(0, Math.max(0, keys.length - MAX_REMEMBERED_POSITIONS))) {
-      delete positions[stale];
-    }
-    target.setItem(
-      REVISION_POSITION_STORAGE_KEY,
-      JSON.stringify({ positions } satisfies StoredPositions)
-    );
-  } catch {
-    // Blocked storage only loses the remembered card, never the revision itself.
-  }
+/**
+ * "today", "tomorrow" or a short British date such as "Tue 2 Dec". Built from parts,
+ * because some engines' locale data add a comma ("Tue, 2 Dec").
+ */
+export function formatDueDay(day: number, today: number): string {
+  if (day <= today) return "today";
+  if (day === today + 1) return "tomorrow";
+  const parts = DUE_DATE_FORMAT.formatToParts(new Date(day * 86_400_000));
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find(item => item.type === type)?.value ?? "";
+  return `${part("weekday")} ${part("day")} ${part("month")}`;
 }
