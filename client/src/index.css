@@ -4669,3 +4669,24 @@ a.new-high-score-notice:focus-visible {
     column-gap: 2.2rem;
   }
 }
+
+/* A reference tool, independent of the numbered exercise setup. */
+.home-word-lookup {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  min-height: 48px;
+  margin: 0 0 1.25rem;
+  padding: 0.7rem 0.95rem;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--blue);
+  background: var(--paper);
+  color: var(--blue-dark);
+  text-decoration: none;
+}
+.home-word-lookup:hover, .home-word-lookup:focus-visible { background: var(--blue-pale); }
+.home-word-lookup:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.home-word-lookup > svg { flex: none; }
+.home-word-lookup > span { display: flex; align-items: baseline; gap: 0.2rem 0.65rem; flex: 1; min-width: 0; flex-wrap: wrap; }
+.home-word-lookup strong { font-family: var(--font-display); font-size: 1.13rem; }
+.home-word-lookup small { font-size: 0.78rem; color: var(--ink-soft); }

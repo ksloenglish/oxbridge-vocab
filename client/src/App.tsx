@@ -6,6 +6,7 @@ import { SetupView } from "@/components/SetupView";
 import { QuestionView } from "@/components/QuestionView";
 import { ResultsView } from "@/components/ResultsView";
 import { HighScoresView } from "@/components/HighScoresView";
+import { WordLookupView } from "@/components/WordLookupView";
 import { FlashcardsView } from "@/components/FlashcardsView";
 import { useActiveTimer } from "@/hooks/useActiveTimer";
 import { useTrickyWords } from "@/hooks/useTrickyWords";
@@ -31,7 +32,7 @@ import type { ExerciseSnapshot, ReleaseCatalogue, SegmentMode } from "@/types";
 
 const STORAGE_KEY = "kslo.oxbridge.savedExercise.v1";
 
-type Screen = "home" | "exercise" | "results" | "high-scores" | "revision";
+type Screen = "home" | "exercise" | "results" | "high-scores" | "revision" | "word-lookup";
 type RevisionSelection = { collectionId: string; mode: SegmentMode; count?: number };
 
 /** Each #revision history entry carries its own selection, so Back/Forward/refresh reopen it. */
@@ -49,6 +50,7 @@ function revisionSelectionFromHistory(): RevisionSelection | null {
 }
 
 function screenFromHash(): Screen {
+  if (window.location.hash === "#word-lookup") return "word-lookup";
   if (window.location.hash === "#high-scores") return "high-scores";
   if (window.location.hash === "#revision") return "revision";
   return "home";
@@ -131,7 +133,14 @@ export default function App() {
   }, [screen, homePreferenceOverride]);
   const screenRef = useRef<Screen>(screen);
   screenRef.current = screen;
-  const highScoresReturnScreen = useRef<"home" | "results">("home");
+  const auxiliaryReturnScreen = useRef<"home" | "results">("home");
+  const returnFocusToLookup = useRef(false);
+  useEffect(() => {
+    if (screen === "home" && returnFocusToLookup.current) {
+      returnFocusToLookup.current = false;
+      document.getElementById("home-word-lookup")?.focus({ preventScroll: true });
+    }
+  }, [screen]);
   const [exercise, setExercise] = useState<ExerciseSnapshot | null>(null);
   const [savedExercise, setSavedExercise] = useState<ExerciseSnapshot | null>(
     () => readSavedExercise()
@@ -269,7 +278,11 @@ export default function App() {
       startRequest.current += 1;
       setBusy(false);
       const current = exerciseRef.current;
-      if (current?.status === "active" && !previewMode) {
+      if (
+        screenRef.current === "exercise" &&
+        current?.status === "active" &&
+        !previewMode
+      ) {
         const paused = { ...current, elapsedMs: timer.commit() };
         exerciseRef.current = paused;
         setExercise(paused);
@@ -280,41 +293,28 @@ export default function App() {
       setPendingStart(null);
     };
     const onPageNavigation = () => {
-      if (window.location.hash === "#high-scores") {
-        if (
-          screenRef.current !== "high-scores" &&
-          screenRef.current !== "revision"
-        ) {
-          highScoresReturnScreen.current =
-            screenRef.current === "results" ? "results" : "home";
+      const target = screenFromHash();
+      const previous = screenRef.current;
+      const inAuxiliaryView =
+        previous === "high-scores" || previous === "revision" || previous === "word-lookup";
+      if (target !== "home") {
+        if (!inAuxiliaryView) {
+          auxiliaryReturnScreen.current = previous === "results" ? "results" : "home";
         }
         pauseForPageChange();
-        highScores.refresh();
-        setScreen("high-scores");
-      } else if (window.location.hash === "#revision") {
-        // The same return target serves both hash pages, so Results survives either detour.
-        if (
-          screenRef.current !== "high-scores" &&
-          screenRef.current !== "revision"
-        ) {
-          highScoresReturnScreen.current =
-            screenRef.current === "results" ? "results" : "home";
+        if (target === "high-scores") highScores.refresh();
+        if (target === "revision") {
+          flashcardProgress.refresh();
+          setRevisionSelection(revisionSelectionFromHistory());
         }
-        pauseForPageChange();
-        flashcardProgress.refresh();
-        setRevisionSelection(revisionSelectionFromHistory());
-        setScreen("revision");
-      } else {
+        setScreen(target);
+      } else if (inAuxiliaryView) {
         const destination =
-          highScoresReturnScreen.current === "results" &&
-          exerciseRef.current?.status === "complete"
+          auxiliaryReturnScreen.current === "results" && exerciseRef.current?.status === "complete"
             ? "results"
             : "home";
-        setScreen(current =>
-          current === "high-scores" || current === "revision"
-            ? destination
-            : current
-        );
+        returnFocusToLookup.current = previous === "word-lookup" && destination === "home";
+        setScreen(destination);
       }
       window.scrollTo({ top: 0 });
     };
@@ -326,23 +326,26 @@ export default function App() {
     };
   }, [timer.commit, highScores.refresh, saveSnapshot, previewMode, flashcardProgress.refresh]);
 
-  const openHighScores = () => {
-    highScoresReturnScreen.current =
+  const openReferencePage = (target: "high-scores" | "word-lookup") => {
+    auxiliaryReturnScreen.current =
       screenRef.current === "results" ? "results" : "home";
     startRequest.current += 1;
     setBusy(false);
-    highScores.refresh();
+    setConfirmMode(null);
+    setPendingStart(null);
+    if (target === "high-scores") highScores.refresh();
     window.history.pushState(
       null,
       "",
-      `${window.location.pathname}${window.location.search}#high-scores`
+      `${window.location.pathname}${window.location.search}#${target}`
     );
-    setScreen("high-scores");
+    setScreen(target);
     window.scrollTo({ top: 0 });
   };
 
-  const closeHighScores = () => {
-    highScoresReturnScreen.current = "home";
+  const closeAuxiliaryPage = () => {
+    returnFocusToLookup.current = screenRef.current === "word-lookup";
+    auxiliaryReturnScreen.current = "home";
     window.history.pushState(
       null,
       "",
@@ -353,7 +356,7 @@ export default function App() {
   };
 
   const openRevision = (collectionId: string, mode: SegmentMode, count: number) => {
-    highScoresReturnScreen.current = "home";
+    auxiliaryReturnScreen.current = "home";
     startRequest.current += 1;
     setBusy(false);
     setConfirmMode(null);
@@ -366,17 +369,6 @@ export default function App() {
       `${window.location.pathname}${window.location.search}#revision`
     );
     setScreen("revision");
-    window.scrollTo({ top: 0 });
-  };
-
-  const closeRevision = () => {
-    highScoresReturnScreen.current = "home";
-    window.history.pushState(
-      null,
-      "",
-      `${window.location.pathname}${window.location.search}`
-    );
-    setScreen("home");
     window.scrollTo({ top: 0 });
   };
 
@@ -640,7 +632,7 @@ export default function App() {
         <HighScoresView
           entries={highScores.list.entries}
           warning={highScores.warning}
-          onBack={closeHighScores}
+          onBack={closeAuxiliaryPage}
           onClear={handleClearHighScores}
         />
       </div>
@@ -681,7 +673,7 @@ export default function App() {
         activity: "exercise",
       });
     }
-    closeRevision();
+    closeAuxiliaryPage();
   };
 
   if (!catalogue) {
@@ -693,9 +685,20 @@ export default function App() {
           aria-hidden="true"
         />
         <strong>Opening the vocabulary folio…</strong>
-        {catalogueError && <p role="alert">{catalogueError}</p>}
+        {catalogueError && (
+          <>
+            <p role="alert">{catalogueError}</p>
+            <button className="button button--secondary" onClick={() => window.location.reload()}>
+              Try again
+            </button>
+          </>
+        )}
       </main>
     );
+  }
+
+  if (screen === "word-lookup") {
+    return <WordLookupView catalogue={catalogue} onBack={closeAuxiliaryPage} />;
   }
 
   return (
@@ -719,11 +722,12 @@ export default function App() {
           errorMessage={catalogueError}
           onResume={handleResume}
           onDiscardSavedExercise={requestDiscardSavedExercise}
+          onWordLookup={() => openReferencePage("word-lookup")}
           onStart={requestStart}
           onRevise={openRevision}
           trickyWordsCount={trickyWords.list.entries.length}
           onPractiseTrickyWords={requestTrickyWords}
-          onHighScores={openHighScores}
+          onHighScores={() => openReferencePage("high-scores")}
           storageWarning={
             [trickyWords.warning, snapshotWarning, highScores.warning]
               .filter(Boolean)
@@ -736,7 +740,7 @@ export default function App() {
           catalogue={catalogue}
           collection={revisionTarget.collection}
           mode={revisionTarget.mode}
-          onBack={closeRevision}
+          onBack={closeAuxiliaryPage}
           onExercise={switchRevisionToExercise}
           progress={flashcardProgress}
         />
@@ -759,7 +763,7 @@ export default function App() {
           onPractiseTrickyWords={requestTrickyWords}
           newHighScoreRank={newHighScore?.rank ?? null}
           highScorePersisted={newHighScore?.persisted ?? true}
-          onHighScores={openHighScores}
+          onHighScores={() => openReferencePage("high-scores")}
         />
       )}
 

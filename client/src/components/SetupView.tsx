@@ -7,6 +7,7 @@ import {
   PenLine,
   Play,
   RotateCcw,
+  Search,
   Trash2,
   Trophy,
 } from "lucide-react";
@@ -36,6 +37,7 @@ interface SetupViewProps {
   storageWarning: string | null;
   onPractiseTrickyWords: () => void;
   onHighScores: () => void;
+  onWordLookup: () => void;
   onResume: () => void;
   onDiscardSavedExercise: () => void;
   onStart: (collectionId: string, mode: SegmentMode, count: number) => void;
@@ -53,6 +55,7 @@ export function SetupView({
   storageWarning,
   onPractiseTrickyWords,
   onHighScores,
+  onWordLookup,
   onResume,
   onDiscardSavedExercise,
   onStart,
@@ -152,6 +155,23 @@ export function SetupView({
         </aside>
 
         <section className="setup-folio">
+          <a
+            id="home-word-lookup"
+            className="home-word-lookup"
+            href="#word-lookup"
+            onClick={event => {
+              if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+              event.preventDefault();
+              onWordLookup();
+            }}
+          >
+            <Search size={20} aria-hidden="true" />
+            <span>
+              <strong>Word lookup</strong>
+              <small>Check the Oxford and Cambridge lists</small>
+            </span>
+            <ArrowRight size={18} aria-hidden="true" />
+          </a>
           {hasSavedExercise && (
             <div className="resume-banner">
               <div>
